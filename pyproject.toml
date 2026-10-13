@@ -1,0 +1,31 @@
+[project]
+name = "simple-file-tts"
+version = "0.1.0.dev0"
+description = "Read text files aloud with a fast local voice, from the terminal or Neovim."
+requires-python = ">=3.11,<3.14"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+dependencies = [
+    "kokoro-onnx>=0.6.1,<0.7",
+    "miniaudio>=1.61",
+    "numpy>=2",
+    "platformdirs>=4",
+    "truststore>=0.10",
+]
+
+[project.scripts]
+simple-file-tts = "simple_file_tts.cli:main"
+sftts = "simple_file_tts.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["uv_build>=0.12,<0.13"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+extend-select = ["I", "B", "UP", "RUF"]
