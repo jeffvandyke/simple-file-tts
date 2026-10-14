@@ -35,6 +35,7 @@ Neovim 0.10 or newer, and [uv](https://docs.astral.sh/uv/) on your PATH. With
 ```lua
 {
   "jeffvandyke/simple-file-tts",
+  lazy = false, -- it loads itself on first use; this keeps :TTS and :checkhealth available
   build = "uv sync --frozen",
   opts = {},
   keys = {
