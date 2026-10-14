@@ -21,124 +21,10 @@ Playback starts within a few seconds, keeps up in real time, and runs on CPU onl
 
 ---
 
-## What users see (README draft, also the acceptance criteria)
+## What users see
 
-### Install
-
-```sh
-uv tool install simple-file-tts        # or: pipx install simple-file-tts
-```
-
-```lua
--- Neovim (lazy.nvim). Needs `uv` on PATH; no separate CLI install required.
-{ "<owner>/simple-file-tts", build = "uv sync --frozen", opts = {} }
-```
-
-No system packages needed. The voice model (120 MB) downloads once on first use and is shared by
-the CLI and Neovim. The command is `simple-file-tts`, or `sftts` for short.
-
-### Use (CLI)
-
-```sh
-sftts notes.md
-cat notes.md | sftts                           # stdin works like a file; `-` also works
-sftts --voice bm_george --speed 1.2 README.md
-sftts --list-voices
-```
-
-```
- simple-file-tts · notes.md · af_heart · 1.0x
-
-   What came before, dimmed.
- ▶ The part being read right now, wrapped to the terminal width.
-   What comes next, dimmed.
-
- ━━━━━━━━━━━━━━━━━━━━━──────────────────  34/210 · ~6 min left
- space pause · ←/→ skip · ↑/↓ paragraph · 0–9 jump to 0–90% · +/- speed · q quit
-```
-
-### Use (Neovim)
-
-| Command | Does |
-|---|---|
-| `:TTS` | Read from the cursor to the end of the buffer (from visual mode: just the selection) |
-| `:TTS pause` | Pause / resume |
-| `:TTS stop` | Stop |
-| `:TTS next` / `:TTS prev` | Skip forward / back |
-| `:TTS voice <name>` | Change voice (tab-completes) |
-| `:TTS speed <n>` | Change speed, e.g. `1.2` |
-
-The part being read is highlighted (`SimpleFileTtsCurrent`, linked to `Visual`). A small progress
-window shows in the bottom-right corner, and `require("simple-file-tts").status()` gives the same
-line for your statusline: `▶ 34/210 ━━━━━━──── ~6m · af_heart 1.0x`. `:checkhealth simple-file-tts`
-checks the setup.
-
-A charwise selection reads exactly what's selected; linewise and block selections read whole lines.
-
-```lua
-opts = {
-  voice = "af_heart",   -- default: the config file's, else af_heart
-  speed = 1.0,          -- default: the config file's, else 1.0
-  follow = true,        -- move the cursor along with the reading (normal mode only)
-  float = true,         -- corner progress window
-}
-```
-
-#### Suggested keymaps
-
-The plugin sets no keymaps. These five work like a media player's buttons, under `<leader>m`
-("media"). As of October 2026, `<leader>m` isn't used by the defaults of LazyVim, kickstart.nvim,
-NvChad or AstroNvim, except NvChad's `<leader>ma`, which this set doesn't use. To see whether your
-own config uses it, run `:map <leader>m`. Any other free letter works the same way.
-
-| Keys | Does |
-|---|---|
-| `<leader>mm` | Read from the cursor; in visual mode, read the selection |
-| `<leader>mp` | Pause / resume |
-| `<leader>ms` | Stop |
-| `<leader>mn` / `<leader>mN` | Next / previous part (like `n` / `N` for search results) |
-
-With lazy.nvim, put them in the plugin spec:
-
-```lua
-{
-  "<owner>/simple-file-tts",
-  build = "uv sync --frozen",
-  opts = {},
-  keys = {
-    { "<leader>mm", "<cmd>TTS<cr>", mode = { "n", "x" }, desc = "Read aloud" },
-    { "<leader>mp", "<cmd>TTS pause<cr>", desc = "Pause/resume reading" },
-    { "<leader>ms", "<cmd>TTS stop<cr>", desc = "Stop reading" },
-    { "<leader>mn", "<cmd>TTS next<cr>", desc = "Read the next part" },
-    { "<leader>mN", "<cmd>TTS prev<cr>", desc = "Read the previous part" },
-  },
-}
-```
-
-Anywhere else (`init.lua`):
-
-```lua
-vim.keymap.set({ "n", "x" }, "<leader>mm", "<cmd>TTS<cr>", { desc = "Read aloud" })
-vim.keymap.set("n", "<leader>mp", "<cmd>TTS pause<cr>", { desc = "Pause/resume reading" })
-vim.keymap.set("n", "<leader>ms", "<cmd>TTS stop<cr>", { desc = "Stop reading" })
-vim.keymap.set("n", "<leader>mn", "<cmd>TTS next<cr>", { desc = "Read the next part" })
-vim.keymap.set("n", "<leader>mN", "<cmd>TTS prev<cr>", { desc = "Read the previous part" })
-```
-
-Each subcommand is also a Lua function (`require("simple-file-tts").read`, `.pause`, `.stop`,
-`.next`, `.prev`, `.voice(name)`, `.speed(n)`) for anyone who prefers those.
-
-### Configure once for both
-
-`~/.config/simple-file-tts/config.toml` (platform equivalent on macOS and Windows):
-
-```toml
-voice = "af_heart"
-speed = 1.0
-# model = "full"   # 326 MB instead of 92 MB; slightly better for some voices
-```
-
-Flags and Neovim `opts` override the file. The file overrides the built-in defaults.
+[README.md](README.md) is the user-facing documentation, and also the acceptance criteria: if it
+says something works, a test or a recorded check backs it up. It started as a draft in this file.
 
 ---
 
@@ -166,6 +52,8 @@ Flags and Neovim `opts` override the file. The file overrides the built-in defau
 
 ```
 simple-file-tts/
+├── README.md                   # for users; also the acceptance criteria
+├── ARCHITECTURE.md             # this file
 ├── pyproject.toml              # Python package; entry points `simple-file-tts` and `sftts`
 ├── uv.lock                     # committed: the Neovim plugin runs with --frozen
 ├── LICENSE                     # GPL-3.0-or-later
@@ -186,6 +74,7 @@ simple-file-tts/
 │   ├── client.lua  ~90         # find and start the core, JSON lines in/out
 │   └── health.lua  ~40         # :checkhealth (wraps `simple-file-tts --check`)
 ├── plugin/simple-file-tts.lua  # registers :TTS, loads the rest lazily
+├── .github/workflows/          # ci.yml (lint + tests on 3 OSes), release.yml (tag → PyPI)
 └── tests/                      # pytest; test_nvim.py runs nvim_smoke.lua in headless Neovim
 ```
 
@@ -257,6 +146,14 @@ class Engine(Protocol):
   it again.
 - **Threads:** onnxruntime is capped at 4 threads. The spike showed more threads add no speed, and
   the cap leaves the rest of the CPU for the user.
+- **espeak-ng's data path:** kokoro-onnx turns text into phonemes with espeak-ng 1.52 (bundled
+  by `espeakng-loader`), which keeps its data path in a 160-byte buffer (230 on Windows). A
+  longer path is silently cut short and espeak-ng then exits the whole program. A deep install
+  folder can reach that: the release test's install was 171. So when the installed data's
+  path is too long, the engine uses a one-time 19 MB copy in the cache folder instead. Measured
+  on 2026-10-14: all 7 languages work at 159 bytes and fail at 160. espeak-ng fixed this upstream
+  in 2025 but hasn't released since 1.52.0; once `espeakng-loader` ships a newer espeak-ng,
+  `engine.espeak_data()` can go.
 - **FakeEngine** (`--engine fake`, hidden) returns silence sized to the text length. It's used by
   tests and CI, and for checking the plumbing without the model.
 
@@ -458,10 +355,12 @@ slow starts.
   Python automatically.
 - **License:** GPL-3.0-or-later. This matches the GPL-3 `phonemizer` and espeak-ng that
   kokoro-onnx pulls in.
-- **GPU:** optional extra, `simple-file-tts[gpu]` → `kokoro-onnx[gpu]`. CPU is the default and
-  is enough for real time.
 - **Neovim:** the same repo, installed by any plugin manager. The Lua code and the Python code
   release together under one tag.
+- **Releasing:** set `version` in `pyproject.toml` (the only place it's written; the code reads
+  it from the installed metadata), commit, and push a tag `v<version>`. The release workflow runs
+  CI, checks the tag matches the version, builds, publishes to PyPI by trusted publishing (no
+  stored token), and creates a GitHub release.
 
 ## Not in v1 (several are easy later)
 
@@ -473,6 +372,8 @@ slow starts.
 - EPUB/PDF input
 - Japanese/Chinese voices (need extra text-to-phoneme packages)
 - Following input as it grows (`tail -f`)
+- GPU. CPU is already 7–10× real time. Also, `onnxruntime` and `onnxruntime-gpu` install the same
+  module, so a `[gpu]` extra would conflict with the CPU package instead of adding to it.
 
 ## Decisions made
 
@@ -493,6 +394,9 @@ slow starts.
    `pipewire`/`pulse` devices, behind the same small interface.
 3. **Other voices with int8** lose about 0.1–0.15 predicted MOS. If users choosing those voices
    notice, `model = "full"` is one line of config.
+4. **Untested platforms.** CI runs the tests on macOS and Windows with the fake voice. Real
+   speech, sound output and keys have only been checked on Linux. Ask early macOS and Windows
+   users for `sftts --check` output.
 
 ## Build plan
 
@@ -503,10 +407,14 @@ slow starts.
 2. ~~**TUI:**~~ Done 2026-10-13. Screen, keys, `/dev/tty` and `msvcrt` input, `--check`. Verified in a
    real pseudo-terminal at 70 and 40 columns with the real voice: pause, ↓, speed, 0–9, q, keys
    while stdin is piped, and Ctrl-C (exit 130, terminal mode restored). The Windows key path is
-   written but not yet run; CI in step 4 covers it.
+   written but not yet run: CI runs the tests on Windows, but reading keys needs a real console.
 3. ~~**Neovim:**~~ Done 2026-10-14. `rpc.py`, the Lua client, highlighting, float, `status()`,
    `:checkhealth`. Verified in real Neovim (in a pseudo-terminal) with the real voice and the
    default `uv run` command: first sound 0.79 s after the first `:TTS` (core start included),
    the highlight on the exact sentence, the cursor following it, the float just above the
    statusline, pause/resume/stop, and `:checkhealth`.
-4. **Release:** README (the draft above), CI matrix, `uv.lock`, PyPI publish, tag v0.1.0.
+4. **Release:** README, package metadata, version 0.1.0, CI and release workflows: done
+   2026-10-14. The built wheel was installed on its own with Python 3.13, with dependencies from
+   PyPI, and spoke for real through `--check`, the CLI and `--rpc`. That test found the
+   espeak-ng path limit above, now fixed. Remaining: create the GitHub repo, push, see CI pass
+   on all three OSes, register the PyPI trusted publisher, push the tag `v0.1.0`.

@@ -1,10 +1,24 @@
 [project]
 name = "simple-file-tts"
-version = "0.1.0.dev0"
-description = "Read text files aloud with a fast local voice, from the terminal or Neovim."
+version = "0.1.0"
+description = "Read text and markdown files aloud with a fast local voice, from the terminal or Neovim."
+readme = "README.md"
 requires-python = ">=3.11,<3.14"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
+authors = [{ name = "Jeff VanDyke" }]
+keywords = ["tts", "text-to-speech", "read aloud", "markdown", "neovim", "kokoro"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+    "Topic :: Text Editors",
+]
 dependencies = [
     "kokoro-onnx>=0.6.1,<0.7",
     "miniaudio>=1.61",
@@ -13,6 +27,10 @@ dependencies = [
     "rich>=13",
     "truststore>=0.10",
 ]
+
+[project.urls]
+Homepage = "https://github.com/jeffvandyke/simple-file-tts"
+Issues = "https://github.com/jeffvandyke/simple-file-tts/issues"
 
 [project.scripts]
 simple-file-tts = "simple_file_tts.cli:main"
