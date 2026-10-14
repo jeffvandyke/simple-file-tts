@@ -1,7 +1,6 @@
 import pytest
 
 from simple_file_tts import check
-from simple_file_tts import engine as engines
 
 
 class FakeOutput:
@@ -15,10 +14,9 @@ class FakeOutput:
 
 
 @pytest.fixture(autouse=True)
-def isolated(tmp_path, monkeypatch):
-    """No sound card and an empty model cache, so the check is quick and independent of this machine."""
+def no_sound_card(monkeypatch):
+    """With this and conftest's empty model cache, the check is quick and independent of this machine."""
     monkeypatch.setattr(check, "MiniaudioOutput", FakeOutput)
-    monkeypatch.setattr(engines, "cache_dir", lambda: tmp_path / "cache")
 
 
 def test_fresh_install_is_fine(capsys):

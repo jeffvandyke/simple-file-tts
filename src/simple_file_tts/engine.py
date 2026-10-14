@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import shutil
 import ssl
 import time
 import urllib.request
@@ -19,6 +20,8 @@ CHECKSUMS = {  # SHA-256; the release doesn't publish these, so they're pinned h
     "voices-v1.0.bin": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
 }
 MODEL_FILES = {"small": "kokoro-v1.0.int8.onnx", "full": "kokoro-v1.0.onnx"}
+# espeak-ng 1.52, which turns text into phonemes, cuts a longer data path short and then exits.
+ESPEAK_PATH_LIMIT = 230 if os.name == "nt" else 160  # bytes, including the terminating zero
 VOICES_FILE = "voices-v1.0.bin"
 # A voice's first letter is its language. Japanese (j) and Chinese (z) voices need extra packages.
 LANGUAGES = {
@@ -89,12 +92,36 @@ def describe(voice: str) -> str:
     return ", ".join(filter(None, [LANGUAGES[voice[0]][1], gender]))
 
 
+def espeak_data() -> str:
+    """Where espeak-ng's data is: the copy installed with it, or, if that path is too long for
+    espeak-ng (a long home folder or a deep plugin folder can do it), a copy in our cache."""
+    from importlib.metadata import version
+
+    import espeakng_loader
+
+    def fits(path):  # measured as espeak-ng sees it, with any symlinks resolved
+        return len(str(Path(path).resolve()).encode()) < ESPEAK_PATH_LIMIT
+
+    installed = espeakng_loader.get_data_path()
+    if fits(installed):
+        return installed
+    copy = cache_dir() / f"espeak-ng-data-{version('espeakng-loader')}"
+    if not copy.exists():  # a 19 MB copy, made once
+        part = copy.with_name(copy.name + ".part")
+        shutil.rmtree(part, ignore_errors=True)
+        shutil.copytree(installed, part)
+        part.rename(copy)
+    if not fits(copy):
+        raise EngineError(f"espeak-ng can't use data at a path this long: {copy}")
+    return str(copy)
+
+
 class KokoroEngine:
     sample_rate = SAMPLE_RATE
 
     def __init__(self, model: str = "small", progress=None):
         import onnxruntime as rt
-        from kokoro_onnx import Kokoro
+        from kokoro_onnx import EspeakConfig, Kokoro
 
         voices_path = ensure_file(VOICES_FILE, progress)
         model_path = ensure_file(MODEL_FILES[model], progress)
@@ -102,7 +129,8 @@ class KokoroEngine:
         options.intra_op_num_threads = min(MAX_THREADS, os.cpu_count() or 1)
         options.inter_op_num_threads = 1
         session = rt.InferenceSession(str(model_path), options, providers=["CPUExecutionProvider"])
-        self._kokoro = Kokoro.from_session(session, str(voices_path))
+        espeak = EspeakConfig(data_path=espeak_data())
+        self._kokoro = Kokoro.from_session(session, str(voices_path), espeak_config=espeak)
         self._voices = sorted(v for v in self._kokoro.get_voices() if v[:1] in LANGUAGES)
 
     def voices(self) -> list[str]:
