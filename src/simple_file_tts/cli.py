@@ -5,7 +5,7 @@ import queue
 import sys
 from pathlib import Path
 
-from . import __version__, check, config, tui
+from . import __version__, check, config, rpc, tui
 from . import engine as engines
 from .audio import AudioError, NullAudio
 from .keys import KeyReader
@@ -41,6 +41,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("-q", "--quiet", action="store_true", help="no screen or controls; just play")
     p.add_argument("--list-voices", action="store_true", help="list the available voices and exit")
     p.add_argument("--check", action="store_true", help="check the setup and show how to fix problems")
+    p.add_argument("--rpc", action="store_true", help="for editor plugins: JSON commands in, events out")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     # For tests and plumbing checks: no model, no sound card.
     p.add_argument("--engine", choices=["kokoro", "fake"], default="kokoro", help=argparse.SUPPRESS)
@@ -51,6 +52,8 @@ def _parser() -> argparse.ArgumentParser:
 def _run(args, parser) -> int:
     if args.check:
         return check.run(voice=args.voice, speed=args.speed, model=args.model)
+    if args.rpc:
+        return rpc.serve(fake_engine=args.engine == "fake", null_audio=args.audio == "null")
     settings = config.load(voice=args.voice, speed=args.speed, model=args.model)
     fake = args.engine == "fake"
     progress = _download_progress()

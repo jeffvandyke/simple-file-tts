@@ -61,24 +61,72 @@ sftts --list-voices
 
 | Command | Does |
 |---|---|
-| `:TTS` | Read from the cursor to the end of the buffer (in visual mode: read just the selection) |
+| `:TTS` | Read from the cursor to the end of the buffer (from visual mode: just the selection) |
 | `:TTS pause` | Pause / resume |
 | `:TTS stop` | Stop |
 | `:TTS next` / `:TTS prev` | Skip forward / back |
 | `:TTS voice <name>` | Change voice (tab-completes) |
 | `:TTS speed <n>` | Change speed, e.g. `1.2` |
 
-The part being read is highlighted. A small progress window shows in the corner, and
-`require("simple-file-tts").status()` gives the same line for your statusline.
+The part being read is highlighted (`SimpleFileTtsCurrent`, linked to `Visual`). A small progress
+window shows in the bottom-right corner, and `require("simple-file-tts").status()` gives the same
+line for your statusline: `▶ 34/210 ━━━━━━──── ~6m · af_heart 1.0x`. `:checkhealth simple-file-tts`
+checks the setup.
+
+A charwise selection reads exactly what's selected; linewise and block selections read whole lines.
 
 ```lua
 opts = {
-  voice = "af_heart",   -- default
-  speed = 1.0,
+  voice = "af_heart",   -- default: the config file's, else af_heart
+  speed = 1.0,          -- default: the config file's, else 1.0
   follow = true,        -- move the cursor along with the reading (normal mode only)
   float = true,         -- corner progress window
 }
 ```
+
+#### Suggested keymaps
+
+The plugin sets no keymaps. These five work like a media player's buttons, under `<leader>m`
+("media"). As of October 2026, `<leader>m` isn't used by the defaults of LazyVim, kickstart.nvim,
+NvChad or AstroNvim, except NvChad's `<leader>ma`, which this set doesn't use. To see whether your
+own config uses it, run `:map <leader>m`. Any other free letter works the same way.
+
+| Keys | Does |
+|---|---|
+| `<leader>mm` | Read from the cursor; in visual mode, read the selection |
+| `<leader>mp` | Pause / resume |
+| `<leader>ms` | Stop |
+| `<leader>mn` / `<leader>mN` | Next / previous part (like `n` / `N` for search results) |
+
+With lazy.nvim, put them in the plugin spec:
+
+```lua
+{
+  "<owner>/simple-file-tts",
+  build = "uv sync --frozen",
+  opts = {},
+  keys = {
+    { "<leader>mm", "<cmd>TTS<cr>", mode = { "n", "x" }, desc = "Read aloud" },
+    { "<leader>mp", "<cmd>TTS pause<cr>", desc = "Pause/resume reading" },
+    { "<leader>ms", "<cmd>TTS stop<cr>", desc = "Stop reading" },
+    { "<leader>mn", "<cmd>TTS next<cr>", desc = "Read the next part" },
+    { "<leader>mN", "<cmd>TTS prev<cr>", desc = "Read the previous part" },
+  },
+}
+```
+
+Anywhere else (`init.lua`):
+
+```lua
+vim.keymap.set({ "n", "x" }, "<leader>mm", "<cmd>TTS<cr>", { desc = "Read aloud" })
+vim.keymap.set("n", "<leader>mp", "<cmd>TTS pause<cr>", { desc = "Pause/resume reading" })
+vim.keymap.set("n", "<leader>ms", "<cmd>TTS stop<cr>", { desc = "Stop reading" })
+vim.keymap.set("n", "<leader>mn", "<cmd>TTS next<cr>", { desc = "Read the next part" })
+vim.keymap.set("n", "<leader>mN", "<cmd>TTS prev<cr>", { desc = "Read the previous part" })
+```
+
+Each subcommand is also a Lua function (`require("simple-file-tts").read`, `.pause`, `.stop`,
+`.next`, `.prev`, `.voice(name)`, `.speed(n)`) for anyone who prefers those.
 
 ### Configure once for both
 
@@ -132,18 +180,19 @@ simple-file-tts/
 │   ├── tui.py      ~140        # rich Live screen, key handling, ↑/↓ and 0–9 navigation
 │   ├── keys.py     ~90         # single keys from /dev/tty (Unix) or the console (Windows)
 │   ├── check.py    ~75         # --check: one line per check, with a fix for each problem
-│   └── rpc.py      ~70         # JSON-lines adapter for editors
+│   └── rpc.py      ~195        # --rpc: JSON lines for editors, rows and byte columns
 ├── lua/simple-file-tts/
-│   ├── init.lua    ~180        # setup(), :TTS, highlight, float, status()
-│   ├── client.lua  ~70         # spawn core, JSON-lines in/out
-│   └── health.lua  ~30         # :checkhealth (wraps `simple-file-tts --check`)
+│   ├── init.lua    ~325        # setup(), :TTS, selection, highlight, float, status()
+│   ├── client.lua  ~90         # find and start the core, JSON lines in/out
+│   └── health.lua  ~40         # :checkhealth (wraps `simple-file-tts --check`)
 ├── plugin/simple-file-tts.lua  # registers :TTS, loads the rest lazily
-└── tests/
+└── tests/                      # pytest; test_nvim.py runs nvim_smoke.lua in headless Neovim
 ```
 
-That is about 1,150 lines of Python (steps 1–2 are ~1,070 of it, measured; most of the growth
-over the first estimate is docstrings, error messages and `--check`) and 280 of Lua. If a module grows well past its estimate, it's
-probably handling an edge case it shouldn't.
+That is about 1,370 lines of Python and 475 of Lua, measured. The first estimate was 1,150 and
+280. The growth is docstrings, error messages, `--check`, and StyLua's one-statement-per-line
+formatting, not extra features. If a module grows well past its estimate, it's probably
+handling an edge case it shouldn't.
 
 ---
 
@@ -156,10 +205,10 @@ probably handling an edge case it shouldn't.
 ```python
 @dataclass
 class Segment:
-    start: int      # char offset into the original text (used for highlighting)
+    start: int  # char offset into the original text (used for highlighting)
     end: int
-    speech: str     # cleaned text sent to the TTS engine (shown in the TUI)
-    block: int      # paragraph / heading / list-item number (↑/↓ navigation, extra pause)
+    speech: str  # cleaned text sent to the TTS engine (shown in the TUI)
+    block: int  # paragraph / heading / list-item number (↑/↓ navigation, extra pause)
 ```
 
 **Pass 1: blocks (line-based, on the original text).**
@@ -192,6 +241,7 @@ us a `--markdown` flag.
 ```python
 class Engine(Protocol):
     sample_rate: int
+
     def voices(self) -> list[str]: ...
     def synth(self, text: str, voice: str, speed: float) -> np.ndarray: ...  # float32 mono
 ```
@@ -280,10 +330,11 @@ audio renders.
 
 ### rpc.py — protocol for Neovim (and any other editor)
 
-JSON, one object per line. Rows are 0-based, cols are byte offsets, and ends are exclusive,
-exactly what `nvim_buf_set_extmark` takes.
+`simple-file-tts --rpc` speaks JSON, one object per line: commands on stdin, events on stdout.
+Rows are 0-based, cols are byte offsets, and ends are exclusive, exactly what
+`nvim_buf_set_extmark` takes.
 
-Lua → core:
+Editor → core:
 ```json
 {"cmd":"load","text":"…","cursor":[12,4],"offset":[0,0],"voice":"af_heart","speed":1.0}
 {"cmd":"pause"}                        // toggles
@@ -294,50 +345,68 @@ Lua → core:
 {"cmd":"voices"}
 ```
 
-Core → Lua:
+Core → editor:
 ```json
 {"event":"ready","version":"0.1.0","protocol":1}
-{"event":"status","text":"Downloading voice model… 42%"}
+{"event":"status","text":"downloading voices-v1.0.bin (one time only) 42%"}
 {"event":"loaded","ranges":[[0,0,0,57],[0,58,1,20]],"start":12}
-{"event":"playing","index":12,"total":210,"left":372}
-{"event":"paused"} {"event":"resumed"} {"event":"stopped"} {"event":"finished"}
+{"event":"playing","index":12,"total":210,"left":372,"voice":"af_heart","speed":1.0}
+{"event":"buffering"} {"event":"paused"} {"event":"resumed"} {"event":"finished"} {"event":"stopped"}
 {"event":"voices","voices":["af_heart","af_bella","…"]}
 {"event":"error","text":"…"}
 ```
 
 - **Whole buffer:** `load` with the full buffer text and the cursor position. Playback starts at
-  the segment containing the cursor, and `prev` can still go back above it.
+  the segment containing the cursor (or the next one after it), and `prev` can still go back
+  above it.
 - **Selection:** `load` with just the selected text, plus `offset` = where the selection starts.
-  The core shifts the returned ranges so they point into the buffer.
-- **Exit:** stdin closing (EOF) makes the core exit. Neovim closes it on exit, so there are no
-  leftover processes.
-- **Version check:** `protocol` in `ready` lets Lua warn on a version mismatch. That can only
-  happen with a user-supplied `cmd`.
+  The core shifts the returned ranges so they point into the buffer. `cursor` and `offset`
+  default to `[0,0]`, and `voice` and `speed` to the config file's.
+- **Order:** a new `load` replaces the current reading, and its `stopped` always arrives before
+  the new `loaded`.
+- **Errors** never end the core. A bad command, an unknown voice or "nothing to read" each come
+  back as one `error` event. `set` checks its values even when nothing is playing, so a typo
+  shows at once.
+- **Clean stdout:** the core points its file descriptor 1 at stderr and keeps a private copy for
+  events, so a stray print from a library can't break the protocol.
+- **Exit:** stdin closing (EOF) makes the core exit. Neovim also stops its jobs when it exits, so
+  there are no leftover processes.
+- **Version check:** `protocol` in `ready` lets Lua warn on a mismatch. That can only happen with
+  a user-supplied `cmd`.
 
 ### Lua plugin
 
-- **Starting the core:** spawned lazily on the first `:TTS`, then kept running. Which command it
-  runs:
-  1. `opts.cmd` if set;
+- **Starting the core:** spawned on the first `:TTS` (or voice completion), then kept running so
+  the model loads once. Which command it runs:
+  1. `opts.cmd` + `--rpc` if set, e.g. `cmd = { "simple-file-tts" }`;
   2. else `uv run --frozen --project <plugin dir> simple-file-tts --rpc`, so the Python code is the
      same checkout as the Lua code and their versions can't drift;
   3. else `simple-file-tts --rpc` from PATH.
 
-  The lazy.nvim `build = "uv sync --frozen"` step installs dependencies ahead of time, so the first
-  `:TTS` doesn't wait for it.
+  The lazy.nvim `build = "uv sync --frozen"` step installs dependencies ahead of time. Plugin
+  managers without a build step still work: `uv run` installs them on the first start, and if
+  the core isn't ready after 3 seconds a message says why it's slow. If the core exits with an
+  error, its last lines of stderr are shown.
+- **What gets sent:** `:TTS` sends the whole buffer and the cursor. From visual mode (or
+  `:'<,'>TTS`), a charwise selection is sent as exactly the selected text (`getregion`), and
+  linewise and block selections as whole lines. A plain range like `:3,8TTS` reads those lines.
 - **Highlighting:**
   - On `loaded`, Lua creates one extmark per segment range. Extmarks move with buffer edits, so
     the highlight stays on the right text even if you edit while listening. The audio still uses
     the text as it was when reading started; to pick up edits, run `:TTS` again.
-  - On `playing`, the highlight (default `SimpleFileTtsCurrent`, linked to `Visual`) moves to
-    that segment's extmark.
+  - On `playing`, the highlight (`SimpleFileTtsCurrent`, linked to `Visual`) moves to wherever
+    that segment's extmark is now.
   - With `follow`, the cursor moves there too, but only when that buffer is in the current window
     and Vim is in normal mode.
-- **Progress window:** a non-focusable float anchored bottom-right, e.g.
-  `▶ 34/210 ━━━━── ~6m · af_heart 1.0x`. It closes on `stopped` or `finished`. `status()`
-  returns the same string, or `""` when nothing is reading.
-- **Requirements:** Neovim ≥ 0.10 (`vim.fn.getregion` for charwise selections). No default
-  keymaps; the README suggests some.
+  - On `finished`, the highlight and progress window go but the marks stay, so `:TTS prev` still
+    works. On `stopped`, everything is cleared.
+- **Progress window:** a non-focusable float anchored bottom-right, just above the statusline,
+  e.g. `▶ 34/210 ━━━━━━──── ~6m · af_heart 1.0x`. `status()` returns the same string, or `""`
+  when nothing is reading.
+- **Voice and speed:** `:TTS voice` and `:TTS speed` apply now and to later `:TTS` in the same
+  session. Tab completion asks the core for the voice list once.
+- **Requirements:** Neovim ≥ 0.10 (`vim.fn.getregion`, `vim.system`). No default keymaps; the
+  README suggests some.
 
 ---
 
@@ -370,8 +439,12 @@ slow starts.
 - **player.py:** `FakeEngine` + `NullAudio` cover pause, seek during render, end of input, and
   voice/speed changes mid-read.
 - **rpc.py:** spawn `--rpc --engine fake --audio null`, feed it scripted commands, assert the events.
-- **Lua:** one headless-Neovim smoke test against the fake core (load → extmarks exist → `playing`
-  moves the highlight).
+- **Lua:** `tests/nvim_smoke.lua` drives the real plugin in headless Neovim against the fake core:
+  the highlight and progress line, follow, pause, speed, finishing, selections (charwise, and
+  linewise from a mapping), completion, and errors. `tests/test_nvim.py` runs it, so `uv run
+  pytest` covers everything (it's skipped where `nvim` isn't installed).
+- **Lint:** `uv run ruff check` and `uv run ruff format` (ruff is pinned in the dev group, since
+  new releases add rules); StyLua for Lua (`.stylua.toml`).
 - **CI:** GitHub Actions on ubuntu, macos and windows, all with fake engine/audio. No sound card
   needed.
 
@@ -431,5 +504,9 @@ slow starts.
    real pseudo-terminal at 70 and 40 columns with the real voice: pause, ↓, speed, 0–9, q, keys
    while stdin is piped, and Ctrl-C (exit 130, terminal mode restored). The Windows key path is
    written but not yet run; CI in step 4 covers it.
-3. **Neovim:** `rpc.py`, Lua client, highlighting, float, `:checkhealth`.
+3. ~~**Neovim:**~~ Done 2026-10-14. `rpc.py`, the Lua client, highlighting, float, `status()`,
+   `:checkhealth`. Verified in real Neovim (in a pseudo-terminal) with the real voice and the
+   default `uv run` command: first sound 0.79 s after the first `:TTS` (core start included),
+   the highlight on the exact sentence, the cursor following it, the float just above the
+   statusline, pause/resume/stop, and `:checkhealth`.
 4. **Release:** README (the draft above), CI matrix, `uv.lock`, PyPI publish, tag v0.1.0.

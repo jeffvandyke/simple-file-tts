@@ -19,7 +19,10 @@ simple-file-tts = "simple_file_tts.cli:main"
 sftts = "simple_file_tts.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "pytest>=8",
+    "ruff>=0.17,<0.18",
+]
 
 [build-system]
 requires = ["uv_build>=0.12,<0.13"]
@@ -27,6 +30,7 @@ build-backend = "uv_build"
 
 [tool.ruff]
 line-length = 110
+extend-exclude = ["spike"]  # throwaway measurement scripts
 
 [tool.ruff.lint]
 extend-select = ["I", "B", "UP", "RUF"]
