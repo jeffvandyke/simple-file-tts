@@ -5,9 +5,10 @@ import queue
 import sys
 from pathlib import Path
 
-from . import __version__, config
+from . import __version__, check, config, tui
 from . import engine as engines
 from .audio import AudioError, NullAudio
+from .keys import KeyReader
 from .player import Player
 from .text import segment
 
@@ -37,8 +38,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--voice", help="voice name, e.g. af_heart (see --list-voices)")
     p.add_argument("--speed", type=float, help="speaking speed from 0.5 to 2.0 (default 1.0)")
     p.add_argument("--model", choices=config.MODELS, help="small (default, 92 MB) or full (326 MB)")
-    p.add_argument("-q", "--quiet", action="store_true", help="don't print sentences as they're read")
+    p.add_argument("-q", "--quiet", action="store_true", help="no screen or controls; just play")
     p.add_argument("--list-voices", action="store_true", help="list the available voices and exit")
+    p.add_argument("--check", action="store_true", help="check the setup and show how to fix problems")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     # For tests and plumbing checks: no model, no sound card.
     p.add_argument("--engine", choices=["kokoro", "fake"], default="kokoro", help=argparse.SUPPRESS)
@@ -47,6 +49,8 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _run(args, parser) -> int:
+    if args.check:
+        return check.run(voice=args.voice, speed=args.speed, model=args.model)
     settings = config.load(voice=args.voice, speed=args.speed, model=args.model)
     fake = args.engine == "fake"
     progress = _download_progress()
@@ -67,16 +71,34 @@ def _run(args, parser) -> int:
     tts = engines.FakeEngine() if fake else engines.KokoroEngine(settings.model, progress)
     audio = NullAudio(tts.sample_rate, pace=50) if args.audio == "null" else None
     player = Player(tts, segments, settings.voice, settings.speed, audio)
+    keys = _keyboard() if not args.quiet and sys.stdout.isatty() else None
     try:
-        player.play()
-        _wait_until_finished(player, parser.prog, echo=not args.quiet and sys.stdout.isatty())
+        if keys:
+            title = name if path_is_stdin(args.file) else Path(name).name
+            tui.run(player, tui.Screen(title, segments, settings.voice, settings.speed), keys)
+        else:
+            player.play()
+            _wait_until_finished(player, parser.prog)
     finally:
+        if keys:
+            keys.close()
         player.close()
     return 0
 
 
+def _keyboard() -> KeyReader | None:
+    try:
+        return KeyReader()
+    except OSError:  # no terminal to read keys from: play without controls
+        return None
+
+
+def path_is_stdin(path: str | None) -> bool:
+    return path in (None, "-")
+
+
 def _read_input(path: str | None, parser) -> tuple[str, str]:
-    if path in (None, "-"):
+    if path_is_stdin(path):
         if path is None and sys.stdin.isatty():
             parser.print_usage(sys.stderr)
             raise SystemExit(2)
@@ -87,15 +109,13 @@ def _read_input(path: str | None, parser) -> tuple[str, str]:
         raise InputError(f"{path}: {e.strerror or e}") from None
 
 
-def _wait_until_finished(player: Player, prog: str, echo: bool):
+def _wait_until_finished(player: Player, prog: str):
     while True:
         try:  # a timeout keeps Ctrl-C responsive on every platform
             kind, data = player.events.get(timeout=0.25)
         except queue.Empty:
             continue
-        if kind == "playing" and echo:
-            print(player.segments[data["index"]].speech, flush=True)
-        elif kind == "error":
+        if kind == "error":
             print(f"{prog}: {data['text']}", file=sys.stderr)
         elif kind == "finished":
             return

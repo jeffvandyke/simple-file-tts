@@ -5,11 +5,15 @@ Playback starts within a few seconds, keeps up in real time, and runs on CPU onl
 
 ## Principles
 
-1. **One engine, two front-ends.** All logic (text cleanup, sentence splitting, synthesis, playback,
+1. **One engine, two front-ends.** All logic (text cleanup, chunking, synthesis, playback,
    seeking) lives in one Python program. The CLI and the Neovim plugin are thin layers over it,
    so they always behave the same.
-2. **Sentences are the unit of everything.** We synthesize, highlight, seek and skip by sentence.
-   That gives fast startup (first sentence plays while the rest renders) and a natural seek model.
+2. **Segments are the unit of everything.** A segment is the piece of text that gets rendered,
+   highlighted, and skipped or sought to. The first one plays while the rest render, which keeps
+   startup fast. Today a segment is a sentence, with long ones split. That's one chunking strategy
+   among several (clauses, lines, paragraphs, fixed sizes), and `text.segment()` is the only place
+   that decides. The player and front-ends only see segments, so a different strategy is a
+   one-file change.
 3. **Simple rules over clever ones.** If a behavior takes more than one sentence to document,
    cut it or simplify it. Odd edge cases get a predictable result, not special handling.
 4. **Boring, cross-platform dependencies.** Everything is pip-installable and runs on Linux,
@@ -45,12 +49,12 @@ sftts --list-voices
 ```
  simple-file-tts · notes.md · af_heart · 1.0x
 
-   The previous sentence, dimmed.
- ▶ The sentence being read right now, wrapped to the terminal width.
-   The next sentence, dimmed.
+   What came before, dimmed.
+ ▶ The part being read right now, wrapped to the terminal width.
+   What comes next, dimmed.
 
  ━━━━━━━━━━━━━━━━━━━━━──────────────────  34/210 · ~6 min left
- space pause · ←/→ sentence · ↑/↓ paragraph · 0–9 jump to 0–90% · +/- speed · q quit
+ space pause · ←/→ skip · ↑/↓ paragraph · 0–9 jump to 0–90% · +/- speed · q quit
 ```
 
 ### Use (Neovim)
@@ -60,11 +64,11 @@ sftts --list-voices
 | `:TTS` | Read from the cursor to the end of the buffer (in visual mode: read just the selection) |
 | `:TTS pause` | Pause / resume |
 | `:TTS stop` | Stop |
-| `:TTS next` / `:TTS prev` | Skip a sentence |
+| `:TTS next` / `:TTS prev` | Skip forward / back |
 | `:TTS voice <name>` | Change voice (tab-completes) |
 | `:TTS speed <n>` | Change speed, e.g. `1.2` |
 
-The current sentence is highlighted. A small progress window shows in the corner, and
+The part being read is highlighted. A small progress window shows in the corner, and
 `require("simple-file-tts").status()` gives the same line for your statusline.
 
 ```lua
@@ -108,7 +112,7 @@ Flags and Neovim `opts` override the file. The file overrides the built-in defau
   `Player` and redraws on its events.
 * **Neovim:** the Lua plugin starts the same program in `--rpc` mode and keeps it running for the
   whole session, so the model loads once. Lua sends the buffer text and cursor position. Python
-  replies with the sentence ranges and "now playing sentence N" events, and Lua only draws.
+  replies with the segment ranges and "now playing segment N" events, and Lua only draws.
 
 ## Repository layout (one repo, both front-ends)
 
@@ -119,13 +123,15 @@ simple-file-tts/
 ├── LICENSE                     # GPL-3.0-or-later
 ├── spike/                      # step-0 measurements (RESULTS.md); delete once v0.1 ships
 ├── src/simple_file_tts/
-│   ├── cli.py      ~120 lines  # args, read file/stdin, pick TUI or headless, --check
+│   ├── cli.py      ~135 lines  # args, read file/stdin, pick screen or headless
 │   ├── config.py   ~50         # defaults < config.toml < flags/opts
-│   ├── text.py     ~145        # markdown cleanup + segmentation (pure, stdlib only)
+│   ├── text.py     ~150        # markdown cleanup + chunking into segments (pure, stdlib only)
 │   ├── engine.py   ~135        # Kokoro wrapper, model download + cache, FakeEngine
 │   ├── player.py   ~195        # render-ahead, playback, pause/seek, events
-│   ├── audio.py    ~85         # miniaudio output, NullAudio for tests
-│   ├── tui.py      ~120        # rich Live screen + raw key reading
+│   ├── audio.py    ~90         # miniaudio output, NullAudio for tests
+│   ├── tui.py      ~140        # rich Live screen, key handling, ↑/↓ and 0–9 navigation
+│   ├── keys.py     ~90         # single keys from /dev/tty (Unix) or the console (Windows)
+│   ├── check.py    ~75         # --check: one line per check, with a fix for each problem
 │   └── rpc.py      ~70         # JSON-lines adapter for editors
 ├── lua/simple-file-tts/
 │   ├── init.lua    ~180        # setup(), :TTS, highlight, float, status()
@@ -135,8 +141,8 @@ simple-file-tts/
 └── tests/
 ```
 
-That is about 850 lines of Python (step 1 is ~730 of it, measured; most of the overrun over the
-first estimate is docstrings and error messages) and 280 of Lua. If a module grows well past its estimate, it's
+That is about 1,150 lines of Python (steps 1–2 are ~1,070 of it, measured; most of the growth
+over the first estimate is docstrings, error messages and `--check`) and 280 of Lua. If a module grows well past its estimate, it's
 probably handling an edge case it shouldn't.
 
 ---
@@ -164,7 +170,7 @@ class Segment:
   blockquotes join up.
 - Thematic breaks, setext underlines (`---`, `***`, `===`) and table separator rows are silent.
 
-**Pass 2: sentences within a block.** Split after `.` `!` `?` `…` (plus any closing quote or
+**Pass 2: segments within a block (today: sentences).** Split after `.` `!` `?` `…` (plus any closing quote or
 bracket) when followed by whitespace. If a sentence is over 300 characters, split it at the last
 `,` `;` `:` before 300, or at whitespace if there isn't one. A wrong split (e.g. after "e.g.")
 only adds a short pause, so we don't try to detect abbreviations.
@@ -214,7 +220,7 @@ class Player:
     def toggle_pause(self)
     def seek(self, index)            # next/prev/paragraph/percent all reduce to seek()
     def skip(self, by)
-    def configure(self, voice=None, speed=None)   # restarts the current sentence with new settings
+    def configure(self, voice=None, speed=None)   # restarts the current segment with new settings
     def close(self)                  # waits for a render in flight (exiting mid-render aborts onnxruntime)
     # events: playing(index, total, left), buffering, paused, resumed, finished, stopped, error(text)
 ```
@@ -257,14 +263,20 @@ audio renders.
 - **Keys:** these come from the terminal even when stdin is a pipe (Unix: `/dev/tty` in cbreak mode,
   like `less`; Windows: `msvcrt`, which reads the console directly).
 - **Headless:** if stdout isn't a terminal, `--quiet` is given, or there's no terminal to read keys
-  from, it plays straight through with no screen. Ctrl-C stops it.
-- **Screen:** a `rich` Live display (handles wrapping, colors, Windows consoles) showing the
-  previous, current and next sentence, a progress bar and the key hints.
-- **Keys:** space · ←/→ (h/l) · ↑/↓ (k/j) by block · `0`–`9` → seek to 0–90% · `+`/`-` speed ±0.1 · `q`.
-- **Exit codes:** 0 finished · 1 error · 130 interrupted.
-- **`--check`:** prints Python version, the audio backend miniaudio picked, model presence and
-  size, and the config path. Each failed check comes with the one-line fix. Neovim's
-  `:checkhealth` runs the same check.
+  from, it plays straight through with no screen and prints only errors. Ctrl-C stops it.
+- **Screen:** a `rich` Live display (handles wrapping, colors, Windows consoles). It shows the file
+  name, voice and speed, the previous/current/next segment (neighbours cut to one line), a
+  progress bar with time left, and the key hints. It's drawn in place below the prompt, not full
+  screen, and disappears on exit.
+- **Keys:** space · ←/→ (h/l) · ↑/↓ (k/j) by block · `0`–`9` → seek to 0–90% · `+`/`-` speed ±0.1 ·
+  `q`/Esc. ↑ goes to the start of the current block first, like "previous track". The screen moves
+  as soon as a key is pressed. Progress events that were queued before a jump are ignored, so the
+  screen doesn't flick back.
+- **Exit codes:** 0 finished or quit · 1 error · 2 usage · 130 interrupted.
+- **`--check`:** prints the version and platform, then one line each for config, audio backend,
+  voices file, model file, voice, speech (a real render, reported as × real time on this machine)
+  and keyboard. Each problem comes with a one-line fix, and the exit code is 1 if there are any.
+  Neovim's `:checkhealth` runs the same check.
 
 ### rpc.py — protocol for Neovim (and any other editor)
 
@@ -276,7 +288,7 @@ Lua → core:
 {"cmd":"load","text":"…","cursor":[12,4],"offset":[0,0],"voice":"af_heart","speed":1.0}
 {"cmd":"pause"}                        // toggles
 {"cmd":"skip","by":1}                  // next / prev
-{"cmd":"seek","to":40}                 // absolute sentence index
+{"cmd":"seek","to":40}                 // absolute segment index
 {"cmd":"set","voice":"bf_emma","speed":1.2}
 {"cmd":"stop"}
 {"cmd":"voices"}
@@ -294,7 +306,7 @@ Core → Lua:
 ```
 
 - **Whole buffer:** `load` with the full buffer text and the cursor position. Playback starts at
-  the sentence containing the cursor, and `prev` can still go back above it.
+  the segment containing the cursor, and `prev` can still go back above it.
 - **Selection:** `load` with just the selected text, plus `offset` = where the selection starts.
   The core shifts the returned ranges so they point into the buffer.
 - **Exit:** stdin closing (EOF) makes the core exit. Neovim closes it on exit, so there are no
@@ -314,11 +326,11 @@ Core → Lua:
   The lazy.nvim `build = "uv sync --frozen"` step installs dependencies ahead of time, so the first
   `:TTS` doesn't wait for it.
 - **Highlighting:**
-  - On `loaded`, Lua creates one extmark per sentence range. Extmarks move with buffer edits, so
+  - On `loaded`, Lua creates one extmark per segment range. Extmarks move with buffer edits, so
     the highlight stays on the right text even if you edit while listening. The audio still uses
     the text as it was when reading started; to pick up edits, run `:TTS` again.
-  - On `playing`, the highlight (default `SimpleFileTtsSentence`, linked to `Visual`) moves to
-    that sentence's extmark.
+  - On `playing`, the highlight (default `SimpleFileTtsCurrent`, linked to `Visual`) moves to
+    that segment's extmark.
   - With `follow`, the cursor moves there too, but only when that buffer is in the current window
     and Vim is in normal mode.
 - **Progress window:** a non-focusable float anchored bottom-right, e.g.
@@ -344,10 +356,11 @@ Measured in the spike (Ryzen 9 9950X3D, int8 model; full tables in `spike/RESULT
 
 The one-time model download is excluded and announced while it happens. Sustained rendering is
 6.8–9.5× real time at 2–4 threads (4.3× on a single thread), and no playback stalls occurred with
-the 3-sentence look-ahead.
+the 3-segment look-ahead.
 
-Startup time is mostly the length of the first sentence. If weak hardware ever comes close to the
-budget, the fix is to split the *first* segment at its first comma. Only do that if users report
+Startup time is mostly the length of the first segment. If weak hardware ever comes close to the
+budget, the fix is a different chunking for the *first* segment only, e.g. cutting it at its first
+comma. Only do that if users report
 slow starts.
 
 ## Testing
@@ -400,7 +413,7 @@ slow starts.
 ## Risks
 
 1. **Weak hardware.** Only simulated so far (2 threads on fast cores). Fallbacks, in order:
-   splitting the first sentence, then Piper as a second engine. Ask early users on old laptops or
+   a shorter first segment, then Piper as a second engine. Ask early users on old laptops or
    a Raspberry Pi to run `spike/bench.py`.
 2. **miniaudio on Linux ARM.** There's no prebuilt wheel, so pip compiles it, which needs a C
    compiler. If ARM users hit this, the fallback is a sounddevice audio class that prefers the
@@ -412,8 +425,11 @@ slow starts.
 
 0. ~~**Spike**~~ Done 2026-10-10. See `spike/RESULTS.md`.
 1. ~~**Core:**~~ Done 2026-10-13. `text.py`, `config.py`, `engine.py` (with download), `player.py`,
-   `audio.py`, and headless `sftts FILE` / stdin, which prints each sentence as it starts.
+   `audio.py`, and headless `sftts FILE` / stdin, which prints each segment as it starts.
    52 tests run with the fake engine and silent audio.
-2. **TUI:** screen, keys, `/dev/tty` and `msvcrt` input, `--check`.
+2. ~~**TUI:**~~ Done 2026-10-13. Screen, keys, `/dev/tty` and `msvcrt` input, `--check`. Verified in a
+   real pseudo-terminal at 70 and 40 columns with the real voice: pause, ↓, speed, 0–9, q, keys
+   while stdin is piped, and Ctrl-C (exit 130, terminal mode restored). The Windows key path is
+   written but not yet run; CI in step 4 covers it.
 3. **Neovim:** `rpc.py`, Lua client, highlighting, float, `:checkhealth`.
 4. **Release:** README (the draft above), CI matrix, `uv.lock`, PyPI publish, tag v0.1.0.

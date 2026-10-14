@@ -1,4 +1,4 @@
-"""What gets spoken: light markdown cleanup and sentence splitting.
+"""What gets spoken: light markdown cleanup, then chunking into segments.
 
 Pure functions, standard library only. Each segment keeps its exact span in the original text
 (for highlighting) next to the cleaned-up `speech` that is sent to the voice.
@@ -8,7 +8,7 @@ import html
 import re
 from dataclasses import dataclass
 
-MAX_LEN = 300  # longer sentences are split at punctuation, or else at a space
+MAX_LEN = 300  # longer segments are split at punctuation, or else at a space
 
 
 @dataclass(frozen=True)
@@ -20,7 +20,11 @@ class Segment:
 
 
 def segment(text: str) -> list[Segment]:
-    """Split text into speakable sentences, in reading order."""
+    """Split text into speakable segments, in reading order.
+
+    Today a segment is a sentence (long ones split). This is the only place that decides, so a
+    different chunking strategy only changes this module.
+    """
     segments = []
     for block, (start, end) in enumerate(_blocks(text)):
         for s, e in _sentences(text, start, end):
@@ -77,7 +81,7 @@ def _blocks(text):
 
 # --- Pass 2: sentences ---------------------------------------------------------------------------
 
-_SENTENCE_END = re.compile(r"[.!?…]+[\"'”’)\]*_]*(?=\s)")  # noqa: RUF001 -- curly quotes on purpose
+_SENTENCE_END = re.compile(r"[.!?…]+[\"'”’)\]*_]*(?=\s)")
 
 
 def _sentences(text, start, end):
@@ -129,7 +133,7 @@ _CLEANUP = [
     (re.compile(r"[ \t]*\|[ \t]*"), ", "),  # table cells
     (re.compile(r"\s+"), " "),
 ]
-_CLOSERS = "\"'”’)]»"  # noqa: RUF001
+_CLOSERS = "\"'”’)]»"
 
 
 def clean(raw: str) -> str:

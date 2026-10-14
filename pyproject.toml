@@ -10,6 +10,7 @@ dependencies = [
     "miniaudio>=1.61",
     "numpy>=2",
     "platformdirs>=4",
+    "rich>=13",
     "truststore>=0.10",
 ]
 
@@ -29,3 +30,5 @@ line-length = 110
 
 [tool.ruff.lint]
 extend-select = ["I", "B", "UP", "RUF"]
+# Typographic characters used on purpose in user-facing text and quote handling.
+allowed-confusables = ["–", "’", "”"]

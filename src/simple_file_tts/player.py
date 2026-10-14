@@ -1,4 +1,4 @@
-"""Playback: renders a few sentences ahead and plays them, with pause, seek and voice/speed changes.
+"""Playback: renders a few segments ahead and plays them, with pause, seek and voice/speed changes.
 
 Two threads share the state below under one lock: ours renders audio (`_render_loop`), and the
 audio device's thread pulls frames (`_fill`). Controls only change that state, or stop/start the
@@ -13,7 +13,7 @@ import numpy as np
 
 from .audio import MiniaudioOutput
 
-LOOKAHEAD = 3  # sentences rendered ahead of the one playing
+LOOKAHEAD = 3  # segments rendered ahead of the one playing
 BLOCK_PAUSE = 0.3  # seconds of silence after a paragraph, heading, list item or table row
 CHARS_PER_SECOND = 15  # first guess for "time left", until real audio has been measured
 
@@ -94,7 +94,7 @@ class Player:
         self.seek(index + by)
 
     def configure(self, voice: str | None = None, speed: float | None = None):
-        """Change voice and/or speed. The current sentence restarts with the new settings."""
+        """Change voice and/or speed. The current segment restarts with the new settings."""
         with self._lock:
             self._voice, self._speed = voice or self._voice, speed or self._speed
             self._generation += 1
@@ -179,7 +179,7 @@ class Player:
             text = self.segments[index].speech
             try:
                 audio = self.engine.synth(text, voice, speed)
-            except Exception as e:  # noqa: BLE001 -- a sentence that fails is skipped, not fatal
+            except Exception as e:  # noqa: BLE001 -- a segment that fails is skipped, not fatal
                 self.events.put(("error", {"text": f"couldn't say {text!r}: {e}"}))
                 audio = np.zeros(0, np.float32)
             if self._ends_block[index]:
