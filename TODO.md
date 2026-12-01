@@ -24,11 +24,12 @@ In order. Each step is public, so check the previous one worked first.
 
 ## 2. Switch my Neovim to the release
 
-My Neovim config runs this checkout with `dev = true`. That edit
-isn't committed yet, because the same file has my uncommitted live-preview.nvim changes.
+My Neovim config runs this checkout with `dev = true`. That change
+is committed in my dotfiles as its own commit but deliberately not pushed:
+`dev = true` breaks on machines without this checkout (e.g. the Mac).
 
-- [ ] Commit the dotfiles change (with or without the live-preview changes).
-- [ ] When I'm done developing: delete the `dev = true` line and run `:Lazy sync`.
+- [ ] After publishing: delete the `dev = true` line, run `:Lazy sync`, then push the dotfiles
+      commit.
 
 ## 3. After the release
 
