@@ -21,8 +21,9 @@ uv tool install simple-file-tts     # or: pipx install simple-file-tts
 
 This installs two commands, `simple-file-tts` and `sftts` for short. It needs Python 3.11 to 3.13,
 which [uv](https://docs.astral.sh/uv/) downloads for you if needed. No system packages are needed
-on Linux (x86-64), macOS or Windows. On Linux on ARM, pip builds the audio library from source,
-which needs a C compiler.
+on Linux (x86-64), macOS (Apple Silicon, macOS 14 or newer) or Windows. Intel Macs aren't
+supported, because the speech runtime (onnxruntime) has no builds for them. On Linux on ARM, pip
+builds the audio library from source, which needs a C compiler.
 
 The voice model downloads the first time you use it (one time only). The terminal and Neovim
 share it.
