@@ -8,9 +8,9 @@ has the background.
 
 In order. Each step is public, so check the previous one worked first.
 
-- [ ] Create the GitHub repo and push `master`:
+- [x] Create the GitHub repo and push `master`:
       `gh repo create jeffvandyke/simple-file-tts --public --source . --remote origin --push`
-- [ ] Watch CI pass on Linux, macOS and Windows (`gh run watch`). This is the first time the
+- [x] Watch CI pass on Linux, macOS and Windows (`gh run watch`). This is the first time the
       tests run on macOS and Windows, so fix whatever fails there before going on.
 - [ ] Create the `pypi` environment that the release workflow publishes from:
       `gh api -X PUT repos/jeffvandyke/simple-file-tts/environments/pypi`
