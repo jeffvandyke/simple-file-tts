@@ -16,7 +16,7 @@ terminal, or from the cursor in Neovim.
 ### Terminal
 
 ```sh
-uv tool install simple-file-tts     # or: pipx install simple-file-tts
+uv tool install git+https://github.com/jeffvandyke/simple-file-tts   # or: pipx install git+…
 ```
 
 This installs two commands, `simple-file-tts` and `sftts` for short. It needs Python 3.11 to 3.13,
